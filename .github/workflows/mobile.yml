@@ -1,0 +1,103 @@
+name: Meadow mobile
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble and verify pre-signed Android package
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cat android-parts/part* > dist/Meadow.apk
+          sha256sum -c android.sha256
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose dist/Meadow.apk
+          "$tools/aapt2" dump badging dist/Meadow.apk > "$RUNNER_TEMP/package.txt"
+          grep "package: name='com.ivantambovcev.meadow'" "$RUNNER_TEMP/package.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Meadow-Android
+          path: dist/Meadow.apk
+          if-no-files-found: error
+          compression-level: 0
+
+  iphone:
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    env:
+      GODOT_RELEASE: 4.8-stable
+      GODOT_TEMPLATES: 4.8.stable
+      
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Godot and iOS template
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/godot-sdk"
+          templates="$HOME/Library/Application Support/Godot/export_templates/$GODOT_TEMPLATES"
+          mkdir -p "$sdk" "$templates"
+          base="https://github.com/godotengine/godot/releases/download/$GODOT_RELEASE"
+          curl --fail --show-error --silent --location --retry 3 "$base/Godot_v${GODOT_RELEASE}_macos.x86_64.zip" -o "$sdk/editor.zip"
+          ditto -x -k "$sdk/editor.zip" "$sdk"
+          curl --fail --show-error --silent --location --retry 3 "$base/Godot_v${GODOT_RELEASE}_export_templates.tpz" -o "$sdk/templates.zip"
+          unzip -j "$sdk/templates.zip" 'templates/ios.zip' -d "$templates"
+          printf 'GODOT=%s\n' "$sdk/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+
+      - name: Export Xcode project
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT" --headless --path "$GITHUB_WORKSPACE" --import
+          mkdir -p dist/ios
+          "$GODOT" --headless --path "$GITHUB_WORKSPACE" --export-release iOS dist/ios/Meadow.ipa
+          test -f dist/ios/Meadow.xcodeproj/project.pbxproj
+          cp bundle/Meadow.pck dist/ios/Meadow.pck
+          cmp bundle/Meadow.pck dist/ios/Meadow.pck
+
+
+      - name: Build unsigned iPhone app
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild \
+            -project dist/ios/Meadow.xcodeproj \
+            -scheme Meadow \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/meadow-xcode" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          app="$RUNNER_TEMP/meadow-xcode/Build/Products/Release-iphoneos/Meadow.app"
+          test -f "$app/Meadow"
+          cmp bundle/Meadow.pck "$app/Meadow.pck"
+          xcrun lipo "$app/Meadow" -verify_arch arm64
+
+          mkdir -p "$RUNNER_TEMP/meadow-ipa/Payload"
+          ditto "$app" "$RUNNER_TEMP/meadow-ipa/Payload/Meadow.app"
+          (cd "$RUNNER_TEMP/meadow-ipa" && zip -q -r "$GITHUB_WORKSPACE/dist/ios/Meadow.ipa" Payload)
+          unzip -tq dist/ios/Meadow.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Meadow-iPhone
+          path: dist/ios/Meadow.ipa
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
