@@ -1,0 +1,6 @@
+platform :ios, '15.0'
+project 'Meadow.xcodeproj'
+target 'Meadow' do
+  use_frameworks! :linkage => :static
+  pod 'YandexMobileAds', '8.8.1'
+end

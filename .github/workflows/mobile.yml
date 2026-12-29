@@ -7,30 +7,6 @@ permissions:
   contents: read
 
 jobs:
-  android:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Assemble and verify pre-signed Android package
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          cat android-parts/part* > dist/Meadow.apk
-          sha256sum -c android.sha256
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          "$tools/apksigner" verify --verbose dist/Meadow.apk
-          "$tools/aapt2" dump badging dist/Meadow.apk > "$RUNNER_TEMP/package.txt"
-          grep "package: name='com.ivantambovcev.meadow'" "$RUNNER_TEMP/package.txt"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Meadow-Android
-          path: dist/Meadow.apk
-          if-no-files-found: error
-          compression-level: 0
-
   iphone:
     runs-on: macos-26-intel
     timeout-minutes: 18
@@ -74,9 +50,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 native/ios/prepare.py dist/ios
+          (cd dist/ios && pod install --repo-update)
           xcodebuild -version
           xcodebuild \
-            -project dist/ios/Meadow.xcodeproj \
+            -workspace dist/ios/Meadow.xcworkspace \
             -scheme Meadow \
             -configuration Release \
             -sdk iphoneos \
