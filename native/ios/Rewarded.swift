@@ -1,4 +1,5 @@
 import UIKit
+import AppMetricaCore
 import YandexMobileAds
 
 // Called by the Godot exported project's embedded plugin startup hook.
@@ -21,6 +22,10 @@ private final class MeadowRewarded: NSObject, RewardedAdDelegate {
     // Watch only this app's ephemeral request directory, with no background timer.
     func install() {
         guard watch == nil else { return }
+        if let config = AppMetricaConfiguration(apiKey: "82522863-bed6-43fb-b039-05ba7b7f1fcc") {
+            config.locationTracking = false
+            AppMetrica.activate(with: config)
+        }
         do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
         catch { return }
         let fd = open(folder.path, O_EVTONLY)
@@ -44,6 +49,16 @@ private final class MeadowRewarded: NSObject, RewardedAdDelegate {
     }
 
     private func receive() {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        for name in files.sorted() where name.hasPrefix("event-") {
+            let url = folder.appendingPathComponent(name)
+            guard let data = try? Data(contentsOf: url),
+                  let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let title = event["name"] as? String,
+                  let fields = event["params"] as? [String: Any] else { continue }
+            try? FileManager.default.removeItem(at: url)
+            AppMetrica.reportEvent(name: title, parameters: fields, onFailure: nil)
+        }
         guard let command = request(), command != active else { return }
         let parts = command.split(separator: " ")
         guard parts.count == 2, ["R-M-20764211-1", "R-M-20764211-2"].contains(String(parts[1])) else { return }
