@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Медовый луг"
-config/icon="res://coin.svg"
+config/icon="res://meadow_app.png"
 run/main_scene="res://farm.tscn"
 config/features=PackedStringArray("4.8")
 
