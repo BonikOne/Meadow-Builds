@@ -58,7 +58,7 @@ private final class MeadowRewarded: NSObject, RewardedAdDelegate {
         let requests = rows.prefix(4).enumerated().compactMap { i, row -> UNNotificationRequest? in
             guard let body = row["body"] as? String, let delay = row["delay"] as? NSNumber else { return nil }
             let content = UNMutableNotificationContent()
-            content.title = "Медовый луг"
+            content.title = plan["title"] as? String ?? "Honey Meadow"
             content.body = body
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(120, delay.doubleValue), repeats: false)
             return UNNotificationRequest(identifier: ids[i], content: content, trigger: trigger)
