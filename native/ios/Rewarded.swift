@@ -45,6 +45,7 @@ private final class MeadowRewarded: NSObject, RewardedAdDelegate {
         try? (token + " " + status).write(to: folder.appendingPathComponent("response"), atomically: true, encoding: .utf8)
     }
 
+    private var alertGeneration = 0
     private func handleReminders() {
         let url = folder.appendingPathComponent("alerts.json")
         guard let data = try? Data(contentsOf: url),
@@ -53,22 +54,36 @@ private final class MeadowRewarded: NSObject, RewardedAdDelegate {
         try? FileManager.default.removeItem(at: url)
         let center = UNUserNotificationCenter.current()
         let ids = (0..<4).map { "meadow.local.\($0)" }
-        center.removePendingNotificationRequests(withIdentifiers: ids)
-        center.removeDeliveredNotifications(withIdentifiers: ids)
+        alertGeneration += 1
+        let generation = alertGeneration
         let requests = rows.prefix(4).enumerated().compactMap { i, row -> UNNotificationRequest? in
             guard let body = row["body"] as? String, let delay = row["delay"] as? NSNumber else { return nil }
             let content = UNMutableNotificationContent()
+            content.sound = .default
             content.title = plan["title"] as? String ?? "Honey Meadow"
             content.body = body
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(120, delay.doubleValue), repeats: false)
             return UNNotificationRequest(identifier: ids[i], content: content, trigger: trigger)
         }
-        if plan["ask"] as? Bool == true {
-            center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-                if granted { for request in requests { center.add(request, withCompletionHandler: nil) } }
+        let schedule = {
+            guard generation == self.alertGeneration else { return }
+            let unused = Array(ids.dropFirst(requests.count))
+            if !unused.isEmpty { center.removePendingNotificationRequests(withIdentifiers: unused) }
+            for request in requests {
+                center.add(request) { error in
+                    if let error = error { NSLog("Meadow local reminder: %@", error.localizedDescription) }
+                }
+            }
+        }
+        let marker = folder.appendingPathComponent("request-alerts")
+        if plan["ask"] as? Bool == true || FileManager.default.fileExists(atPath: marker.path) {
+            try? FileManager.default.removeItem(at: marker)
+            center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+                if let error = error { NSLog("Meadow authorization: %@", error.localizedDescription) }
+                if granted { DispatchQueue.main.async { schedule() } }
             }
         } else {
-            for request in requests { center.add(request, withCompletionHandler: nil) }
+            schedule()
         }
     }
 
