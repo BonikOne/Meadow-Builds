@@ -42,6 +42,7 @@ jobs:
           mkdir -p dist/ios
           "$GODOT" --headless --path "$GITHUB_WORKSPACE" --export-release iOS dist/ios/Meadow.ipa
           test -f dist/ios/Meadow.xcodeproj/project.pbxproj
+          cat bundle/Meadow.pck.00 bundle/Meadow.pck.01 bundle/Meadow.pck.02 > bundle/Meadow.pck
           cp bundle/Meadow.pck dist/ios/Meadow.pck
           cmp bundle/Meadow.pck dist/ios/Meadow.pck
 
